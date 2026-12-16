@@ -231,3 +231,21 @@ npm run import-measurements
 Este comando también actualiza la versión anterior que colocaba las aplicaciones el 9 de octubre. Conserva nombres corregidos por el catálogo, otros módulos, criterios y eliminaciones. Comprueba que las fechas y calificaciones a corregir todavía coincidan con las de la entrega anterior; si alguien las editó, cancela el lote para revisión, sin escribir parcialmente. Una segunda ejecución no duplica las aplicaciones. No se utiliza Restaurar respaldo ni se vacía la base. Reiniciar Node para cargar la interfaz actualizada y recargar las estaciones después de guardar las capturas pendientes.
 
 En el HTML local el ajuste se aplica una sola vez al abrir la versión actualizada en la misma ubicación y navegador. Se verificaron tanto una carga nueva como la actualización desde el lote anterior, el detalle marcado, las cuatro rondas mensuales, los intervalos, la mejora de notas y la recarga sin duplicados. La ejecución del importador contra MySQL real sigue pendiente de Sistemas.
+
+## Corrección del 23 de noviembre: fotografías del checklist y envíos apartados
+
+**Incidente.** Al agregar una foto a un punto del checklist aparecía «El servidor no pudo confirmar la operación. Reintenta el envío pendiente.» y el registro de errores mostraba `ER_NET_PACKET_TOO_LARGE`. Todas las fotos de referencia vivían en un solo documento (`meta/customImages`, ~480 KB) que se reenviaba completo con cada foto nueva y se escribía varias veces (documento dos veces y auditoría antes/después). Con `max_allowed_packet=1M` cualquier foto de más de ~45 KB lo rebasaba. El envío fallido quedaba pendiente y bloqueaba otras capturas en esa tablet.
+
+**Requisito de MySQL/MariaDB.** `max_allowed_packet` de al menos 64M en `[mysqld]` (`my.ini`). En el servidor de planta se aplicó el 23-nov-2026 (`SET GLOBAL` y `my.ini`; respaldo `my.ini.bak-20261123-packet`).
+
+**Cambios.**
+- Cada fotografía nueva es su propio documento (`checklistImages`, clave = id de la imagen) con checklist, punto, nombre de quien actualiza, cuenta (`uploadedBy`) y hora (`uploadedAt`). La cuenta y la hora las fija el servidor. Solo administración las agrega, y no se modifican ni se eliminan.
+- `meta/customImages` se conserva tal cual (imágenes anteriores). La página las sigue mostrando, y las tablets con la versión anterior pueden seguir enviándolo.
+- La página reduce cada foto antes de enviarla (lado mayor 1600 px, JPEG, máximo 700 KB). Una foto que ya cabe se conserva sin cambios. Se mantiene el límite de 8 MB por archivo de entrada.
+- La auditoría guarda la huella (sha256 y tamaño) de las imágenes en lugar del base64. El historial del checklist (`checklistChanges`) ya solo guardaba los ids.
+- Al guardar, el servidor no carga todas las fotos para validar: solo las del envío.
+- Envíos rechazados por una regla (400/403/409/413/415) ya no se borran. Se apartan en el mismo equipo («Envíos apartados»), desde donde se pueden descargar, reintentar (mismo identificador, sin duplicar) o descartar con confirmación. «Revisar pendiente» permite apartar un envío atorado para seguir capturando sin perderlo.
+
+- Un envío pendiente se reintenta solo, sin esperar a que alguien toque «Reintentar envío»: al abrir la página con la misma cuenta y antes de guardar otro registro (mismo identificador, sin duplicar). Si el pendiente modificaba el mismo registro que el cambio nuevo, se guarda el pendiente y se pide revisar y volver a guardar. Sin red o con otra cuenta, se sigue avisando «Existe un envío pendiente».
+
+**Pruebas.** `npm test` incluye `tests/images.test.mjs`. `npm run test:mysql` incluye `tests/images-mysql.test.mjs` (base `_test`).

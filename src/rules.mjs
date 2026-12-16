@@ -14,7 +14,7 @@ const photoOk=x=>x===undefined||x===null||x===''||typeof x==='string'&&x.length<
 const photosOk=r=>[r,...arr(r.answers),...arr(r.events)].every(x=>!x||typeof x!=='object'||photoOk(x.photo));
 // Límites para cuentas sin administración (incluido el acceso directo): una captura normal es de pocos KB.
 export const limits={changes:200,document:512*1024};
-const buckets=['bevelRecords','records','assignments','incidents','skillExams','skillMap.records','skillMap.employees','skillMap.meta','meta','gapReviews'];
+const buckets=['bevelRecords','records','assignments','incidents','skillExams','skillMap.records','skillMap.employees','skillMap.meta','meta','gapReviews','checklistImages'];
 // Avisos de revisión («Posibles checklists faltantes»): el aviso se calcula en el cliente a partir de las recepciones;
 // su seguimiento se guarda en gapReviews, una entrada por fecha + máquina + turno, con historial al que solo se agrega.
 // Cerrar un aviso nunca cambia su condición: una máquina solo cuenta como revisada si alguien elige esa condición.
@@ -90,9 +90,14 @@ export function operationalTime(now=new Date()){
  const minutes=Number(p.hour)*60+Number(p.minute),d=new Date(`${p.year}-${p.month}-${p.day}T12:00:00Z`);if(minutes<420)d.setUTCDate(d.getUTCDate()-1);
  return {day:d.toISOString().slice(0,10),turn:minutes>=420&&minutes<900?'T1':minutes>=900&&minutes<1350?'T2':'T3'};
 }
+// Fotografía de referencia del checklist: un documento por imagen. La cuenta y la hora de carga las fija el servidor.
+const isoTime=x=>typeof x==='string'&&!isNaN(Date.parse(x));
+export const checklistImageOk=(r,key)=>r&&r.id===key&&/^[A-Za-z0-9-]+$/.test(key)&&typeof r.data==='string'&&r.data.length<=12*1024*1024&&/^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/.test(r.data)&&Object.hasOwn(defaults.checklists,r.checklist)&&text(r.item)&&shortText(r.item,160)&&shortText(r.editor??'',100)&&text(r.uploadedBy)&&isoTime(r.uploadedAt);
 export function validate(entries,changes,admin,now=new Date(),context={}){
  const get=(b,k)=>entries.get(keyOf(b,k))?.value;
  const receipts=new Set();
+ // Las imágenes solo se revisan cuando cambian: revisar varios MB de base64 en cada envío no aporta nada.
+ for(const op of changes)if(op.bucket==='checklistImages'&&op.value!==null)requireValue(checklistImageOk(entries.get(keyOf(op.bucket,op.key))?.value,op.key),'Imagen de checklist inválida.');
  for(const {bucket,key,value:r} of entries.values()){
   if(r===null)continue;
   if(['records','incidents','skillExams','skillMap.records'].includes(bucket))requireValue(r.id===key,'Identificador de registro inconsistente.');
